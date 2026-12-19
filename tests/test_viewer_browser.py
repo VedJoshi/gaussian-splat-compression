@@ -143,6 +143,30 @@ def test_a_gaussian_centred_off_screen_still_covers_the_image(browser, site):
     assert image[-10:].mean() > 20
 
 
+def test_a_bright_gaussian_behind_a_dark_one_is_not_clipped_before_blending(browser, site):
+    root, base = site
+    # gsplat clamps only the final pixel; an 8-bit canvas clamps the back disc's alpha * colour (1.57) to 1.
+    # The two transparent outliers give x and y a nonzero range.
+    cloud = GaussianCloud(
+        means=np.array([[0, 0, -0.5], [0, 0, 0.5], [1, 1, 0], [-1, -1, 0]], np.float32),
+        scales=np.log(np.array([[0.5] * 3, [0.5] * 3, [0.01] * 3, [0.01] * 3], np.float32)),
+        quats=np.tile(np.array([1, 0, 0, 0], np.float32), (4, 1)),
+        opacities=np.array([0.0, 4.0, -10.0, -10.0], np.float32),
+        sh0=np.array([[-0.5 / 0.28209479] * 3, [1.1 / 0.28209479] * 3, [0] * 3, [0] * 3], np.float32),
+        shN=np.zeros((4, 15, 3), np.float32),
+    )
+    scene = pack_scene(cloud, order="none")
+    fields = {k: v for k, v in scene.fields.items() if k != "shN"}
+    write_container(PackedScene(count=scene.count, sh_degree=0, order=scene.order, fields=fields), root / "bright.splatc")
+
+    page, errors = _open(browser, base, "/bright.splatc")
+    image = capture(page)
+    page.close()
+    assert errors == []
+    expected = 255 * 0.5 * (1 / (1 + np.exp(-4.0))) * 1.6
+    assert np.abs(image[118:122, 158:162].astype(float) - expected).max() < 3, (image[120, 160], expected)
+
+
 def test_gaussians_a_millimetre_apart_draw_in_depth_order(browser, site):
     root, base = site
     # Outliers stretch the depth range, as stray Gaussians do in real scenes; the green disc

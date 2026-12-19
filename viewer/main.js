@@ -7,6 +7,7 @@ const viewerStats = {
     frameMs: [],
     firstFrameMs: null,
     renderer: null,
+    framebuffer: null,
     error: null,
 };
 window.viewerStats = viewerStats;
@@ -296,6 +297,40 @@ void main () {
 }
 `.trim();
 
+const copyVertexSource = `
+#version 300 es
+void main () {
+    vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+    gl_Position = vec4(2.0 * p - 1.0, 0.0, 1.0);
+}
+`.trim();
+
+const copyFragmentSource = `
+#version 300 es
+precision highp float;
+uniform highp sampler2D u_accum;
+out vec4 fragColor;
+void main () {
+    fragColor = texelFetch(u_accum, ivec2(gl_FragCoord.xy), 0);
+}
+`.trim();
+
+function compileProgram(gl, vertexSource, fragmentSource) {
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, vertexSource], [gl.FRAGMENT_SHADER, fragmentSource]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS))
+            throw new Error(`shader failed to compile: ${gl.getShaderInfoLog(shader)}`);
+        gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
+        throw new Error(`shader program failed to link: ${gl.getProgramInfoLog(program)}`);
+    return program;
+}
+
 let viewMatrix = [
     0.47, 0.04, 0.88, 0, -0.11, 0.99, 0.02, 0, -0.88, -0.11, 0.47, 0, 0.07,
     0.03, 6.55, 1,
@@ -333,25 +368,24 @@ async function main() {
         antialias: false,
     });
 
-    const vertexShader = gl.createShader(gl.VERTEX_SHADER);
-    gl.shaderSource(vertexShader, vertexShaderSource);
-    gl.compileShader(vertexShader);
-    if (!gl.getShaderParameter(vertexShader, gl.COMPILE_STATUS))
-        throw new Error(`vertex shader failed to compile: ${gl.getShaderInfoLog(vertexShader)}`);
-
-    const fragmentShader = gl.createShader(gl.FRAGMENT_SHADER);
-    gl.shaderSource(fragmentShader, fragmentShaderSource);
-    gl.compileShader(fragmentShader);
-    if (!gl.getShaderParameter(fragmentShader, gl.COMPILE_STATUS))
-        throw new Error(`fragment shader failed to compile: ${gl.getShaderInfoLog(fragmentShader)}`);
-
-    const program = gl.createProgram();
-    gl.attachShader(program, vertexShader);
-    gl.attachShader(program, fragmentShader);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS))
-        throw new Error(`shader program failed to link: ${gl.getProgramInfoLog(program)}`);
+    const program = compileProgram(gl, vertexShaderSource, fragmentShaderSource);
     gl.useProgram(program);
+
+    // An 8-bit canvas clamps each fragment to [0, 1] and rounds every blend step;
+    // gsplat accumulates in float and clamps only the final pixel.
+    // RGBA16F, not RGBA32F: 32-bit blending cut Playroom from 60 to 20 fps on an RTX 4050.
+    let accum = null;
+    if (gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float")) {
+        const copyProgram = compileProgram(gl, copyVertexSource, copyFragmentSource);
+        gl.useProgram(copyProgram);
+        gl.uniform1i(gl.getUniformLocation(copyProgram, "u_accum"), 2);
+        gl.useProgram(program);
+        accum = {
+            program: copyProgram,
+            texture: gl.createTexture(),
+            framebuffer: gl.createFramebuffer(),
+        };
+    }
 
     const debugInfo = gl.getExtension("WEBGL_debug_renderer_info");
     viewerStats.renderer = debugInfo
@@ -413,6 +447,19 @@ async function main() {
         gl.canvas.height = innerHeight;
         gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
         gl.uniformMatrix4fv(u_projection, false, projectionMatrix);
+        if (accum) {
+            gl.activeTexture(gl.TEXTURE2);
+            gl.bindTexture(gl.TEXTURE_2D, accum.texture);
+            gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, gl.canvas.width, gl.canvas.height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+            gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+            gl.activeTexture(gl.TEXTURE0);
+            gl.bindFramebuffer(gl.FRAMEBUFFER, accum.framebuffer);
+            gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, accum.texture, 0);
+            if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) accum = null;
+            gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        }
+        viewerStats.framebuffer = accum ? "RGBA16F" : "RGBA8";
     };
 
     window.addEventListener("resize", resize);
@@ -846,8 +893,17 @@ async function main() {
             const camToWorld = invert4(actualViewMatrix);
             gl.uniform3fv(u_campos, new Float32Array([camToWorld[12], camToWorld[13], camToWorld[14]]));
             gl.uniformMatrix4fv(u_view, false, actualViewMatrix);
+            if (accum) gl.bindFramebuffer(gl.FRAMEBUFFER, accum.framebuffer);
             gl.clear(gl.COLOR_BUFFER_BIT);
             gl.drawArraysInstanced(gl.TRIANGLE_FAN, 0, 4, vertexCount);
+            if (accum) {
+                // The blend state copies unchanged onto a canvas cleared to zero alpha.
+                gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+                gl.clear(gl.COLOR_BUFFER_BIT);
+                gl.useProgram(accum.program);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+                gl.useProgram(program);
+            }
             if (viewerStats.firstFrameMs === null) {
                 viewerStats.firstFrameMs = performance.now();
                 document.getElementById("scene-stats").innerText =
