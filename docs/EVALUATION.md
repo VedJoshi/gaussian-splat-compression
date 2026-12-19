@@ -160,8 +160,8 @@ resolution. The 30 dB floor on full SH was fixed before measurement.
 The first run scored 26.72 dB on view 20: the upstream viewer culled Gaussians
 whose centres fell outside 1.2x the viewport, dropping near-camera ground whose
 footprint still covered the image. Matching gsplat's footprint culling fixed it.
-The viewer is also about two 8-bit levels darker than gsplat, not yet
-attributed. A uniform 2-level offset alone would cap PSNR at 42.1 dB, so it
+The viewer is also about two 8-bit levels darker than gsplat; the viewer
+colour fix under Milestone 7 below finds the cause. A uniform 2-level offset alone would cap PSNR at 42.1 dB, so it
 accounts for only about a quarter of the measured error. DC only falls below 30 dB on two views; that is the loss
 of view-dependent colour, not a rendering fault.
 
@@ -239,14 +239,35 @@ unaffected.
 
 The darkening is not uniform across scenes. The mean signed difference is -1.2
 to -2.6 levels on truck and train, but up to -6.9 in playroom's blue channel.
-It remains unattributed.
-
 At playroom's held-out view 12, the camera the site's card opens at, the
-viewer scores 27.57 dB against the photo, while gsplat scores 30.05 dB on the
-uncompressed PLY and 30.00 dB on the decoded `.splatc`
-(`site/figures/stills.json`; the decoded-file figure was measured once on
-October 6, 2026). The 2.5 dB gap at that view is the viewer's, not the
-container's, and shows as a pink speckle on the white walls and cabinets.
+viewer scored 27.57 dB against the photo, while gsplat scores 30.05 dB on the
+uncompressed PLY and 30.00 dB on the decoded `.splatc`, and the white walls
+showed a pink speckle.
+
+**Viewer colour fix.** Both the darkening and the speckle came from blending
+into the browser's 8-bit canvas. GL clamps each fragment's `alpha * colour` to
+[0, 1] before blending and rounds the sum to 1/255 after every blend step;
+gsplat accumulates in float and clamps only the final pixel. Bright Gaussians
+(DC colour up to about 2.1 in playroom) lost light, and colours that cancel
+across neighbouring Gaussians in gsplat stopped cancelling. Rendering DC only
+left the same gap (31.34 dB against 31.44 dB with SH at playroom view 12), which
+ruled out SH evaluation. The viewer now blends into an RGBA16F framebuffer and
+copies it to the canvas. A browser test pins the case: a bright disc behind a
+half-transparent dark one reads 128 on the old viewer and about 200, as
+computed, on the fix.
+
+| Scene | View 0 | View 10 | View 20 | DC only (0 / 10 / 20) | Max mean bias, levels |
+|---|---:|---:|---:|---|---:|
+| truck | 54.16 | 54.33 | 53.08 | 33.19 / 30.63 / 31.19 | 0.19 |
+| train | 54.85 | 53.23 | 55.42 | 27.91 / 27.53 / 25.72 | 0.13 |
+| playroom | 52.36 | 52.45 | 52.06 | 35.26 / 35.62 / 34.22 | 0.36 |
+
+Playroom view 12 now scores 30.02 dB against the photo
+(`site/figures/stills.json`). RGBA32F matched gsplat more closely (57–58 dB at
+the card views) but its blending cut playroom from 60 to 20 fps and truck to 30
+fps on the RTX 4050; RGBA16F holds 60 fps, the display's refresh rate in that
+session, the same as the 8-bit canvas. Measured December 19, 2026, against the
+`scenes-v1` Release containers.
 
 Load and frames: the built site served locally, 1280x800, Chromium on an RTX
 4050 Laptop GPU. First frame (full SH) takes 930 / 916 / 758 ms for truck /

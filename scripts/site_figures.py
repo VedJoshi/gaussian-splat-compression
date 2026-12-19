@@ -1,6 +1,8 @@
 """Render the landing page's figures into site/figures/, which is committed.
 
     scripts\\env.bat, then: python -m scripts.site_figures   # needs CUDA and a built out/site
+
+--compressed-only re-renders only the viewer stills and keeps the committed curve and gsplat stills.
 """
 
 from __future__ import annotations
@@ -104,15 +106,13 @@ def _to_uint8(image: np.ndarray) -> np.ndarray:
     return (np.clip(image, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8)
 
 
-def stills() -> dict:
+def stills(compressed_only: bool = False) -> dict:
     from PIL import Image
     from playwright.sync_api import sync_playwright
 
     from splatpipe.bench.cameras import load_val_views
-    from splatpipe.bench.render import render_view
-    from splatpipe.gaussians import read_ply
-    from splatpipe.paths import RunPaths
 
+    previous = json.loads((FIGURES / "stills.json").read_text(encoding="utf-8")) if compressed_only else {}
     record = {}
     with sync_playwright() as playwright:
         browser = launch(playwright)
@@ -121,28 +121,40 @@ def stills() -> dict:
             view = load_val_views(target.data, data_factor=1, test_every=8)[index]
             height, width = view.image.shape[:2]
             reference = view.image.astype(np.float32) / 255.0
-            original = _to_uint8(render_view(read_ply(RunPaths.for_run(REPO / "out", scene).ply), view))
             with serve(target.root) as base:
                 compressed, errors = render_in_viewer(browser, base, target.url, view.camtoworld, view.K, width, height)
             if errors:
                 sys.exit(f"viewer console errors on {scene}: {errors}")
-            for kind, image in (("photo", view.image), ("original", original), ("compressed", compressed)):
+            if compressed_only:
+                original_db = previous[scene]["original_db"]
+                images = (("compressed", compressed),)
+            else:
+                from splatpipe.bench.render import render_view
+                from splatpipe.gaussians import read_ply
+                from splatpipe.paths import RunPaths
+
+                original = _to_uint8(render_view(read_ply(RunPaths.for_run(REPO / "out", scene).ply), view))
+                original_db = psnr(original, reference)
+                images = (("photo", view.image), ("original", original), ("compressed", compressed))
+            for kind, image in images:
                 picture = Image.fromarray(image)
                 if picture.width > MAX_WIDTH:
                     picture = picture.resize((MAX_WIDTH, round(picture.height * MAX_WIDTH / picture.width)), Image.LANCZOS)
                 picture.save(FIGURES / f"{scene}-{kind}.jpg", quality=85)
             record[scene] = {
                 "view": index, "width": picture.width, "height": picture.height,
-                "original_db": psnr(original, reference), "compressed_db": psnr(compressed, reference),
+                "original_db": original_db, "compressed_db": psnr(compressed, reference),
             }
         browser.close()
     return record
 
 
 def main() -> None:
+    compressed_only = "--compressed-only" in sys.argv[1:]
     FIGURES.mkdir(parents=True, exist_ok=True)
-    plot_curve(truck_points(), FIGURES / "curve.svg")
-    record = stills()
+    if not compressed_only:
+        plot_curve(truck_points(), FIGURES / "curve.svg")
+    record = stills(compressed_only)
     (FIGURES / "stills.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(record, indent=2))
 

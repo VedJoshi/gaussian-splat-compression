@@ -96,7 +96,7 @@
     <li><strong>Prune</strong>Rank each Gaussian by how much it contributes to the training-view pixels; drop the lowest 20%.<em>−20% of Gaussians, −0.009 dB</em></li>
     <li><strong>Quantise colour</strong>Replace each Gaussian's 45 higher-order colour coefficients with an index into a 4,096-entry K-means codebook.<em>45 floats become one index</em></li>
     <li><strong>Pack</strong>Positions to 16 bits in log space, the rest to 8 bits, into one <code>.splatc</code> file: a block per attribute, each DEFLATE or PNG, Morton-ordered, checksummed.<em>12.3 MB</em></li>
-    <li><strong>Render</strong>WebGL2: decode in a worker, exact depth sort, full degree-3 colour on the GPU.<em>32–39 dB against gsplat</em></li>
+    <li><strong>Render</strong>WebGL2: decode in a worker, exact depth sort, full degree-3 colour on the GPU.<em>52–55 dB against gsplat</em></li>
   </ol>
 </section>
 
@@ -106,9 +106,9 @@
   <table>
     <thead><tr><th>Scene</th><th>Raw PLY</th><th><code>.splatc</code></th><th>Ratio</th><th>PSNR change</th><th>Viewer vs gsplat</th><th>First frame, live</th></tr></thead>
     <tbody>
-      <tr><td>Truck</td><td>236.0 MB</td><td>12.3 MB</td><td>19.22×</td><td>−0.142 dB</td><td>36.0–36.9 dB</td><td>2.1 s</td></tr>
-      <tr><td>Train</td><td>236.0 MB</td><td>12.3 MB</td><td>19.14×</td><td>−0.191 dB</td><td>37.6–39.4 dB</td><td>1.2 s</td></tr>
-      <tr><td>Playroom</td><td>198.2 MB</td><td>10.3 MB</td><td>19.33×</td><td>−0.004 dB</td><td>31.8–34.4 dB</td><td>1.0 s</td></tr>
+      <tr><td>Truck</td><td>236.0 MB</td><td>12.3 MB</td><td>19.22×</td><td>−0.142 dB</td><td>53.1–54.3 dB</td><td>2.1 s</td></tr>
+      <tr><td>Train</td><td>236.0 MB</td><td>12.3 MB</td><td>19.14×</td><td>−0.191 dB</td><td>53.2–55.4 dB</td><td>1.2 s</td></tr>
+      <tr><td>Playroom</td><td>198.2 MB</td><td>10.3 MB</td><td>19.33×</td><td>−0.004 dB</td><td>52.1–52.5 dB</td><td>1.0 s</td></tr>
     </tbody>
   </table>
   </div>
@@ -131,23 +131,22 @@
   <div class="compare">
     <figure><img src="figures/truck-photo.jpg" width="979" height="546" loading="lazy" alt="Held-out photo of the truck"><figcaption>Photo</figcaption></figure>
     <figure><img src="figures/truck-original.jpg" width="979" height="546" loading="lazy" alt="gsplat render of the uncompressed truck scene"><figcaption>Uncompressed, 236 MB · 24.27 dB</figcaption></figure>
-    <figure><img src="figures/truck-compressed.jpg" width="979" height="546" loading="lazy" alt="This site's viewer rendering the compressed truck scene"><figcaption>This site, 12.3 MB · 24.16 dB</figcaption></figure>
+    <figure><img src="figures/truck-compressed.jpg" width="979" height="546" loading="lazy" alt="This site's viewer rendering the compressed truck scene"><figcaption>This site, 12.3 MB · 24.20 dB</figcaption></figure>
   </div>
 
   <h3>Train</h3>
   <div class="compare">
     <figure><img src="figures/train-photo.jpg" width="980" height="545" loading="lazy" alt="Held-out photo of the train"><figcaption>Photo</figcaption></figure>
     <figure><img src="figures/train-original.jpg" width="980" height="545" loading="lazy" alt="gsplat render of the uncompressed train scene"><figcaption>Uncompressed, 236 MB · 20.28 dB</figcaption></figure>
-    <figure><img src="figures/train-compressed.jpg" width="980" height="545" loading="lazy" alt="This site's viewer rendering the compressed train scene"><figcaption>This site, 12.3 MB · 20.23 dB</figcaption></figure>
+    <figure><img src="figures/train-compressed.jpg" width="980" height="545" loading="lazy" alt="This site's viewer rendering the compressed train scene"><figcaption>This site, 12.3 MB · 19.95 dB</figcaption></figure>
   </div>
 
   <h3>Playroom</h3>
   <div class="compare">
     <figure><img src="figures/playroom-photo.jpg" width="1000" height="658" loading="lazy" alt="Held-out photo of the playroom"><figcaption>Photo</figcaption></figure>
     <figure><img src="figures/playroom-original.jpg" width="1000" height="658" loading="lazy" alt="gsplat render of the uncompressed playroom scene"><figcaption>Uncompressed, 198.2 MB · 30.05 dB</figcaption></figure>
-    <figure><img src="figures/playroom-compressed.jpg" width="1000" height="658" loading="lazy" alt="This site's viewer rendering the compressed playroom scene"><figcaption>This site, 10.3 MB · 27.57 dB</figcaption></figure>
+    <figure><img src="figures/playroom-compressed.jpg" width="1000" height="658" loading="lazy" alt="This site's viewer rendering the compressed playroom scene"><figcaption>This site, 10.3 MB · 30.02 dB</figcaption></figure>
   </div>
-  <p class="note">At this view the viewer scores about 2.5 dB below the reference renderer, and the white walls pick up a pink speckle. The reference renderer on the same 10.3 MB file matches the uncompressed score, so the gap comes from this site's viewer, not from compression; it is the colour shift listed under limitations.</p>
 </section>
 
 <section>
@@ -174,15 +173,14 @@
     <dd>12.28 MB against 11.92 MB for the same pruned, quantised scene in PNG-based storage. It buys one file, per-block checksums and a browser decoder, but the size gap is real. PNG grid layout is a candidate fix, not yet measured on its own.</dd>
     <dt>Contribution pruning did not beat plain opacity pruning.</dt>
     <dd>Ranking Gaussians by their summed blending weight over every training pixel was meant to beat ranking by opacity. At 80% kept, opacity matched or beat it on SSIM and LPIPS in all three scenes.</dd>
-    <dt>Three bugs that only measurement found.</dt>
-    <dd>Quantising positions on their raw range dropped Truck to 13.58 dB, because a few stray Gaussians stretched the range; a log transform fixed it. Culling Gaussians by their centre dropped one view to 26.7 dB; gsplat's bounding-box rules fixed it. Sorting depth into 16-bit buckets drew a stack of sky Gaussians out of order on Train (29.90 dB); an exact float radix sort fixed it.</dd>
+    <dt>Four bugs that only measurement found.</dt>
+    <dd>Quantising positions on their raw range dropped Truck to 13.58 dB, because a few stray Gaussians stretched the range; a log transform fixed it. Culling Gaussians by their centre dropped one view to 26.7 dB; gsplat's bounding-box rules fixed it. Sorting depth into 16-bit buckets drew a stack of sky Gaussians out of order on Train (29.90 dB); an exact float radix sort fixed it. Blending straight into the browser's 8-bit canvas clipped each bright Gaussian before it was blended and rounded every step, darkening scenes by up to 6.9 levels and speckling Playroom's white walls pink (27.57 dB at one view, against 30.00 dB for gsplat on the same file); blending into a 16-bit float buffer fixed it.</dd>
   </dl>
 </section>
 
 <section>
   <h2>Limitations and next steps</h2>
   <ul>
-    <li>The viewer's colours drift from gsplat's: up to 6.9 levels darker in Playroom's blue channel, and a pink speckle on Playroom's white surfaces. The cause is not yet found.</li>
     <li>Very large Gaussians are clamped at 1024 pixels on screen.</li>
     <li>Going from phone photos of your own room to a compressed scene in one command is the next step; the scenes here come from public datasets.</li>
   </ul>

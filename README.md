@@ -24,9 +24,9 @@ quality limits fixed before each measurement.
 
 | Scene | Raw PLY | `.splatc` | Ratio | PSNR change | Viewer vs gsplat | First frame, live site |
 |---|---:|---:|---:|---:|---:|---:|
-| truck | 236.0 MB | 12.3 MB | 19.22x | -0.142 dB | 36.0–36.9 dB | 2.1 s |
-| train | 236.0 MB | 12.3 MB | 19.14x | -0.191 dB | 37.6–39.4 dB | 1.2 s |
-| playroom | 198.2 MB | 10.3 MB | 19.33x | -0.004 dB | 31.8–34.4 dB | 1.0 s |
+| truck | 236.0 MB | 12.3 MB | 19.22x | -0.142 dB | 53.1–54.3 dB | 2.1 s |
+| train | 236.0 MB | 12.3 MB | 19.14x | -0.191 dB | 53.2–55.4 dB | 1.2 s |
+| playroom | 198.2 MB | 10.3 MB | 19.33x | -0.004 dB | 52.1–52.5 dB | 1.0 s |
 
 In the browser, frames run at the display's 75 Hz on an RTX 4050 Laptop GPU.
 The full measurements, ablations and negative results are in
@@ -104,8 +104,8 @@ Run COLMAP on your photos first, then point `splatpipe run` at that directory.
 cmd /c "call scripts\env.bat >nul 2>&1 && .venv\Scripts\python.exe -m pytest -q -o addopts="
 ```
 
-The first command is the fast CPU tier: 303 tests, with 26 slow ones deselected.
-The second is the complete tier: 329 tests, including GPU training, rendering
+The first command is the fast CPU tier: 303 tests, with 27 slow ones deselected.
+The second is the complete tier: 330 tests, including GPU training, rendering
 and Chromium.
 
 ## Repository layout
